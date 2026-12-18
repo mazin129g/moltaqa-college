@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>ملتقى الكلية - College Hub</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top-header">
+    <div class="user-info">
+      <div class="avatar" id="headerAvatar">م</div>
+      <div>
+        <div class="greeting" id="greetingText">صباح الخير يا مازن 👋</div>
+        <h1 class="brand-title">ملتقى الكلية</h1>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button id="themeToggle" class="icon-btn" type="button" title="الوضع الليلي">🌙</button>
+      <button id="notifBtn" class="icon-btn" type="button" title="الإشعارات" aria-expanded="false">
+        🔔
+        <span id="notifBadge" class="badge">3</span>
+      </button>
+    </div>
+  </header>
+
+  <aside id="notifPanel" class="notif-panel" aria-label="الإشعارات">
+    <div class="notif-header">
+      <h3>الإشعارات</h3>
+      <button id="markReadBtn" class="link-btn" type="button">تحديد الكل كمقروء</button>
+    </div>
+    <div id="notifList"></div>
+  </aside>
+
+  <main class="container" id="app"></main>
+
+  <nav class="bottom-nav">
+    <button type="button" class="nav-item active" data-tab="home">
+      <span class="nav-icon">🏠</span>
+      <span>الرئيسية</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="library">
+      <span class="nav-icon">📚</span>
+      <span>المكتبة</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="quiz">
+      <span class="nav-icon">📝</span>
+      <span>الاختبارات</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="forum">
+      <span class="nav-icon">💬</span>
+      <span>المنتدى</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="profile">
+      <span class="nav-icon">👤</span>
+      <span>حسابي</span>
+    </button>
+  </nav>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getDatabase,
+      ref,
+      push,
+      onValue,
+      remove,
+      update
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDHn5NVtljhoSdkCTjD_qmcKWYdnRo85Vw",
+      authDomain: "moltaqa-college-7f532.firebaseapp.com",
+      databaseURL: "https://moltaqa-college-7f532-default-rtdb.firebaseio.com",
+      projectId: "moltaqa-college-7f532",
+      storageBucket: "moltaqa-college-7f532.firebasestorage.app",
+      messagingSenderId: "226776077494",
+      appId: "1:226776077494:web:bfd0c3d623ff9b134f0217",
+      measurementId: "G-VV5F6CKNFH"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const postsRef = ref(db, "forumPosts");
+
+    const AUTH_KEY = "moltaqa_accounts_v1";
+    const SESSION_KEY = "moltaqa_session_v1";
+    const REACTION_KEY = "moltaqa_reactions_v1";
+
+    function loadAccounts() {
+      try {
+        return JSON.parse(localStorage.getItem(AUTH_KEY) || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveAccounts(list) {
+      localStorage.setItem(AUTH_KEY, JSON.stringify(list));
+    }
+
+    function loadSession() {
+      try {
+        return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      } catch {
+        return null;
+      }
+    }
+
+    function saveSession(user) {
+      if (user) localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+      else localStorage.removeItem(SESSION_KEY);
+    }
+
+    function loadUserReactions() {
+      try {
+        return JSON.parse(localStorage.getItem(REACTION_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveUserReactions(obj) {
+      localStorage.setItem(REACTION_KEY, JSON.stringify(obj));
+    }
+
+    let currentUser = loadSession();
+    let userReactions = loadUserReactions();
+    let authMode = "login"; // "login" | "register"
+
+    function getTimeGreeting() {
+      const hour = new Date().getHours();
+      return hour < 12 ? "صباح الخير" : "مساء الخير";
+    }
+
+    function updateHeaderUser() {
+      const greetingEl = document.getElementById("greetingText");
+      const avatarEl = document.getElementById("headerAvatar");
+      const greeting = getTimeGreeting();
+      if (currentUser) {
+        greetingEl.textContent = `${greeting} يا ${currentUser.name} 👋`;
+        avatarEl.textContent = (currentUser.name || "ط").trim().charAt(0) || "ط";
+      } else {
+        greetingEl.textContent = `${greeting} 👋`;
+        avatarEl.textContent = "م";
+      }
+    }
+
+    const appEl = document.getElementById("app");
+    const themeToggle = document.getElementById("themeToggle");
+    const notifBtn = document.getElementById("notifBtn");
+    const notifPanel = document.getElementById("notifPanel");
+    const notifList = document.getElementById("notifList");
+    const notifBadge = document.getElementById("notifBadge");
+    const markReadBtn = document.getElementById("markReadBtn");
+    const navItems = document.querySelectorAll(".nav-item");
+
+    let currentTab = "home";
+    let selectedMajor = "الكل";
+    let searchText = "";
+    let bannerIndex = 0;
+    let dbStatus = "جارٍ الاتصال بقاعدة البيانات...";
+    const answeredQuizzes = {};
+
+    const majorsList = [
+      { label: "🌐 كل التخصصات", value: "الكل" },
+      { label: "💻 تقنية المعلومات", value: "تقنية المعلومات" },
+      { label: "🧪 المختبرات الطبية", value: "المختبرات الطبية" },
+      { label: "💊 الصيدلة", value: "الصيدلة" },
+      { label: "🩺 العلاج الطبيعي", value: "العلاج الطبيعي" },
+      { label: "📊 نظم المعلومات", value: "نظم المعلومات" },
+      { label: "🖥️ علوم الحاسوب", value: "علوم الحاسوب" },
+      { label: "🧬 التمريض", value: "التمريض" }
+    ];
+
+    const announcements = [
+      {
+        tag: "تحديث اليوم",
+        title: "إعلانات الكلية الهامة",
+        text: "جدول امتحانات منتصف الفصل الدراسي الأول متوفر الآن لجميع الأقسام والقاعات الـ 14."
+      },
+      {
+        tag: "المكتبة",
+        title: "ملخصات وشيتات السمستر 3",
+        text: "أُضيفت مراجعات الشبكات والفيزيولوجيا مع إمكانية ربط شيتات خارجية."
+      },
+      {
+        tag: "الاختبارات",
+        title: "بنك الأسئلة السريعة",
+        text: "اختبر جاهزيتك في تقنية المعلومات والمختبرات والصيدلة والعلاج الطبيعي."
+      },
+      {
+        tag: "المنتدى",
+        title: "نقاشات الطلاب والتفاعل",
+        text: "اطرح سؤالك، ادعم زملاءك، وتفاعل بالإعجاب والردود المباشرة."
+      }
+    ];
+
+    const notifications = [
+      {
+        id: 1,
+        text: "تم نشر جدول امتحانات منتصف الفصل لجميع الأقسام والقاعات الـ 14.",
+        time: "منذ 15 دقيقة",
+        unread: true
+      },
+      {
+        id: 2,
+        text: "أُضيف ملخص جديد في مادة الشبكات والبروتوكولات للسمستر 3.",
+        time: "منذ ساعة",
+        unread: true
+      },
+      {
+        id: 3,
+        text: "أسئلة تدريبية جديدة متاحة الآن في قسم الاختبارات.",
+        time: "اليوم",
+        unread: true
+      }
+    ];
+
+    // يمكنك إضافة عناصر جديدة هنا أو تحميل شيتات CSV/JSON لاحقاً
+    const resources = [
+      {
+        id: "r1",
+        title: "أساسيات الشبكات والبروتوكولات",
+        major: "تقنية المعلومات",
+        meta: "السمستر 3 • ملخص وشيت",
+        desc: "شرح مبسط لطبقات الشبكة، العنونة IP، والفرق بين TCP و UDP.",
+        sheetUrl: "",
+        content:
+          "• TCP: بروتوكول اتصالي يضمن وصول الحزم بالترتيب ويعيد إرسال المفقود.\n• UDP: غير اتصالي، أسرع في البث المباشر والألعاب.\n• IP: عنونة الأجهزة وتوجيه الحزم بين الشبكات."
+      },
+      {
+        id: "r2",
+        title: "مقدمة في علم وظائف الأعضاء (Physiology)",
+        major: "المختبرات الطبية",
+        meta: "السمستر 3 • محاضرة",
+        desc: "مراجعة لوظائف الأجهزة الحيوية والاتزان الداخلي في الجسم.",
+        sheetUrl: "",
+        content:
+          "• الاتزان الداخلي (Homeostasis): تثبيت البيئة الداخلية للجسم.\n• كريات الدم الحمراء: نقل الأكسجين عبر الهيموغلوبين."
+      },
+      {
+        id: "r3",
+        title: "أساسيات الصيدلانيات والأشكال الدوائية",
+        major: "الصيدلة",
+        meta: "السمستر 2 • ملخص",
+        desc: "مقارنة بين المحاليل، المعلقات، والمستحلبات واستخداماتها.",
+        sheetUrl: "",
+        content:
+          "• المحلول: خليط متجانس تذوب فيه المادة الفعالة بالكامل.\n• المعلق: جسيمات صلبة موزعة وتحتاج إلى رجّ قبل الاستعمال."
+      },
+      {
+        id: "r4",
+        title: "التشريح الوظيفي للمفاصل والعضلات",
+        major: "العلاج الطبيعي",
+        meta: "السمستر 2 • ملخص",
+        desc: "نقاط مهمة حول حركة المفاصل الرئيسية وتأهيل العضلات.",
+        sheetUrl: "",
+        content:
+          "• Abduction: إبعاد الطرف عن خط المنتصف.\n• Adduction: تقريب الطرف نحو خط المنتصف."
+      }
+    ];
+
+    const quizzes = [
+      {
+        id: "q1",
+        major: "تقنية المعلومات",
+        question: "أي بروتوكول يُعد اتصالياً (Connection-Oriented) ويضمن وصول البيانات بالترتيب؟",
+        options: ["UDP", "TCP", "ICMP", "ARP"],
+        correctIndex: 1,
+        explanation: "بروتوكول TCP ينشئ اتصالاً ويؤكد استلام الحزم ويعيد إرسال المفقود منها."
+      },
+      {
+        id: "q2",
+        major: "المختبرات الطبية",
+        question: "ما الوظيفة الأساسية لخلايا الدم الحمراء (Erythrocytes)؟",
+        options: [
+          "نقل الأكسجين عبر الهيموغلوبين",
+          "إنتاج الأجسام المضادة",
+          "تخثر الدم عند الجروح",
+          "تصفية الفضلات في الكلى"
+        ],
+        correctIndex: 0,
+        explanation: "الهيموغلوبين داخل كريات الدم الحمراء يرتبط بالأكسجين وينقله من الرئتين إلى الأنسجة."
+      },
+      {
+        id: "q3",
+        major: "الصيدلة",
+        question: "أي من التالي يُعد شكلاً دوائياً سائلاً متجانساً؟",
+        options: ["المعلق (Suspension)", "المحلول (Solution)", "الكبسولة الصلبة", "التحاميل"],
+        correctIndex: 1,
+        explanation: "المحلول مزيج متجانس تذوب فيه المادة الفعالة بالكامل داخل المذيب."
+      },
+      {
+        id: "q4",
+        major: "العلاج الطبيعي",
+        question: "ما المصطلح الذي يشير إلى تقريب الطرف نحو خط المنتصف للجسم؟",
+        options: ["Abduction (التبعيد)", "Adduction (التقريب)", "Extension (البسط)", "Rotation (الدوران)"],
+        correctIndex: 1,
+        explanation: "Adduction تعني تحريك الجزء نحو الخط الأوسط للجسم."
+      }
+    ];
+
+    let cloudPosts = [];
+
+    onValue(
+      postsRef,
+      (snapshot) => {
+        const val = snapshot.val();
+        if (val) {
+          cloudPosts = Object.entries(val)
+            .map(([id, item]) => ({
+              id,
+              likes: 0,
+              dislikes: 0,
+              supports: 0,
+              replies: {},
+              ...item
+            }))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        } else {
+          cloudPosts = [];
+        }
+        dbStatus = "متصل بقاعدة بيانات ملتقى الكلية (مباشر)";
+        if (currentTab === "forum") renderForum();
+      },
+      (err) => {
+        dbStatus = `تعذر الاتصال بقاعدة البيانات (${err.code || "permission/network"})`;
+        if (currentTab === "forum") renderForum();
+      }
+    );
+
+    function openModal(html) {
+      const old = document.getElementById("appModal");
+      if (old) old.remove();
+      const modal = document.createElement("div");
+      modal.id = "appModal";
+      modal.style.cssText =
+        "position:fixed;inset:0;background:rgba(0,0,0,.58);display:flex;align-items:center;justify-content:center;padding:16px;z-index:999;";
+      modal.innerHTML = `
+        <div style="background:var(--card,#fff);color:var(--text,#111827);max-width:480px;width:100%;border-radius:16px;padding:20px;box-shadow:0 14px 36px rgba(0,0,0,.28);">
+          ${html}
+        </div>
+      `;
+      document.body.appendChild(modal);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.remove();
+      });
+      const closeBtn = modal.querySelector("[data-close-modal]");
+      if (closeBtn) closeBtn.addEventListener("click", () => modal.remove());
+    }
+
+    function openSummaryModal(resourceId) {
+      const item = resources.find((r) => r.id === resourceId);
+      if (!item) return;
+      const sheetLink = item.sheetUrl
+        ? `<a href="${item.sheetUrl}" target="_blank" rel="noopener" class="primary-btn" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none;">فتح الشيت / الملف</a>`
+        : "";
+      openModal(`
+        <span class="pill-badge">${item.major}</span>
+        <h3 style="margin:10px 0 4px;">${item.title}</h3>
+        <p style="font-size:0.78rem;color:var(--muted,#6b7280);margin-bottom:12px;">${item.meta}</p>
+        <div style="white-space:pre-wrap;line-height:1.75;font-size:0.92rem;margin-bottom:14px;">${item.content}</div>
+        ${sheetLink}
+        <button type="button" data-close-modal class="primary-btn" style="width:100%;">إغلاق الملخص</button>
+      `);
+    }
+
+    function openScheduleModal() {
+      openModal(`
+        <span class="pill-badge">جدول الامتحانات</span>
+        <h3 style="margin:10px 0 8px;">توزيع القاعات والمعامل (14)</h3>
+        <p style="font-size:0.9rem;line-height:1.75;margin-bottom:14px;">
+          • تقنية المعلومات ونظم المعلومات: القاعات 1 – 5<br/>
+          • المختبرات الطبية والتمريض: القاعات 6 – 9 + المعامل<br/>
+          • الصيدلة والعلاج الطبيعي: القاعات 10 – 14
+        </p>
+        <button type="button" data-close-modal class="primary-btn" style="width:100%;">إغلاق</button>
+      `);
+    }
+
+    function bindSummaryButtons() {
+      document.querySelectorAll(".open-summary-btn").forEach((btn) => {
+        btn.addEventListener("click", () => openSummaryModal(btn.dataset.id));
+      });
+    }
+
+    function renderNotifications() {
+      const unreadCount = notifications.filter((n) => n.unread).length;
+      notifBadge.textContent = unreadCount;
+      notifBadge.classList.toggle("hidden", unreadCount === 0);
+
+      notifList.innerHTML = notifications
+        .map(
+          (n) => `
+          <div class="notif-item ${n.unread ? "unread" : ""}">
+            <div>${n.text}</div>
+            <div class="notif-time">${n.time}</div>
+          </div>`
+        )
+        .join("");
+    }
+
+    notifBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = notifPanel.classList.toggle("open");
+      notifBtn.setAttribute("aria-expanded", String(isOpen));
+    });
+
+    markReadBtn.addEventListener("click", () => {
+      notifications.forEach((n) => (n.unread = false));
+      renderNotifications();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!notifPanel.contains(e.target) && !notifBtn.contains(e.target)) {
+        notifPanel.classList.remove("open");
+        notifBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    function getFilteredResources() {
+      return resources.filter((item) => {
+        const okMajor = selectedMajor === "الكل" || item.major === selectedMajor;
+        const q = searchText.trim().toLowerCase();
+        const okSearch =
+          !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.desc.toLowerCase().includes(q) ||
+          item.major.toLowerCase().includes(q);
+        return okMajor && okSearch;
+      });
+    }
+
+    function renderHome() {
+      const filtered = getFilteredResources();
+      const showResults = Boolean(searchText.trim() || selectedMajor !== "الكل");
+      const currentBanner = announcements[bannerIndex];
+
+      appEl.innerHTML = `
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input
+            id="searchInput"
+            type="search"
+            value="${searchText}"
+            placeholder="ابحث عن محاضرات، ملخصات، شيتات، أو إعلانات..."
+          />
+        </div>
+
+        <div class="chips-row">
+          ${majorsList
+            .map(
+              (c) => `
+            <button
+              type="button"
+              class="chip ${selectedMajor === c.value ? "active" : ""}"
+              data-major="${c.value}"
+            >
+              ${c.label}
+            </button>`
+            )
+            .join("")}
+        </div>
+
+        <section class="stats-grid">
+          <div class="stat-card clickable" id="statResources" style="cursor:pointer;">
+            <div class="stat-num green">${resources.length}</div>
+            <div class="stat-label">ملخص وشيت</div>
+          </div>
+          <div class="stat-card clickable" id="statQuizzes" style="cursor:pointer;">
+            <div class="stat-num blue">${quizzes.length}</div>
+            <div class="stat-label">سؤال تدريبي</div>
+          </div>
+          <div class="stat-card clickable" id="statMajors" style="cursor:pointer;">
+            <div class="stat-num red">7</div>
+            <div class="stat-label">تخصصات</div>
+          </div>
+          <div class="stat-card clickable" id="statHalls" style="cursor:pointer;">
+            <div class="stat-num orange">14</div>
+            <div class="stat-label">قاعة ومعمل</div>
+          </div>
+        </section>
+
+        <section class="hero-banner">
+          <div class="banner-top">
+            <span class="banner-tag">${currentBanner.tag}</span>
+            <span class="banner-counter">${bannerIndex + 1} / ${announcements.length}</span>
+          </div>
+          <h2 class="banner-title">${currentBanner.title}</h2>
+          <p class="banner-text">${currentBanner.text}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="banner-btn" id="openScheduleBtn">عرض الجدول</button>
+            <button type="button" class="banner-btn" id="nextBannerBtn">الإعلان التالي</button>
+          </div>
+          <div class="dots">
+            ${announcements
+              .map(
+                (_, i) =>
+                  `<button type="button" class="dot ${i === bannerIndex ? "active" : ""}" data-dot="${i}" aria-label="إعلان ${i + 1}" style="border:none;cursor:pointer;"></button>`
+              )
+              .join("")}
+          </div>
+        </section>
+
+        <section class="quick-cards">
+          <article class="feature-card clickable" id="cardLibrary">
+            <div class="feature-icon">📚</div>
+            <h3>بنك الملخصات والشيتات</h3>
+            <p>ملفات ومواد لكل سمستر</p>
+          </article>
+          <article class="feature-card clickable" id="cardQuiz">
+            <div class="feature-icon">🏆</div>
+            <h3>أسئلة واختبارات سريعة</h3>
+            <p>اختبر معلوماتك وتمرّن</p>
+          </article>
+        </section>
+
+        ${
+          showResults
+            ? `
+          <section style="margin-top:18px;">
+            <h3 class="section-title">النتائج (${filtered.length})</h3>
+            ${
+              filtered.length
+                ? filtered
+                    .map(
+                      (r) => `
+                  <article class="feature-card" style="margin-bottom:10px;">
+                    <span class="pill-badge">${r.major}</span>
+                    <h3>${r.title}</h3>
+                    <p style="margin-bottom:6px;font-size:0.76rem;">${r.meta}</p>
+                    <p style="margin-bottom:10px;">${r.desc}</p>
+                    <button type="button" class="primary-btn open-summary-btn" data-id="${r.id}">عرض الملخص</button>
+                  </article>`
+                    )
+                    .join("")
+                : `<div class="feature-card"><p>لا توجد نتائج مطابقة للبحث أو التخصص المختار.</p></div>`
+            }
+          </section>`
+            : ""
+        }
+      `;
+
+      const searchInput = document.getElementById("searchInput");
+      searchInput.addEventListener("input", (e) => {
+        searchText = e.target.value;
+        renderHome();
+        const updated = document.getElementById("searchInput");
+        updated.focus();
+        updated.setSelectionRange(updated.value.length, updated.value.length);
+      });
+
+      document.querySelectorAll(".chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          selectedMajor = chip.dataset.major;
+          renderHome();
+        });
+      });
+
+      document.getElementById("statResources").addEventListener("click", () => switchTab("library"));
+      document.getElementById("statQuizzes").addEventListener("click", () => switchTab("quiz"));
+      document.getElementById("statMajors").addEventListener("click", () => {
+        selectedMajor = "تقنية المعلومات";
+        renderHome();
+      });
+      document.getElementById("statHalls").addEventListener("click", openScheduleModal);
+      document.getElementById("openScheduleBtn").addEventListener("click", openScheduleModal);
+      document.getElementById("nextBannerBtn").addEventListener("click", () => {
+        bannerIndex = (bannerIndex + 1) % announcements.length;
+        renderHome();
+      });
+      document.querySelectorAll("[data-dot]").forEach((dot) => {
+        dot.addEventListener("click", () => {
+          bannerIndex = Number(dot.dataset.dot);
+          renderHome();
+        });
+      });
+      document.getElementById("cardLibrary").addEventListener("click", () => switchTab("library"));
+      document.getElementById("cardQuiz").addEventListener("click", () => switchTab("quiz"));
+      bindSummaryButtons();
+    }
+
+    function renderLibrary() {
+      const list = getFilteredResources();
+      appEl.innerHTML = `
+        <h2 class="section-title">المكتبة والملخصات والشيتات</h2>
+        <div class="chips-row">
+          ${majorsList
+            .map(
+              (c) => `
+            <button
+              type="button"
+              class="chip ${selectedMajor === c.value ? "active" : ""}"
+              data-major="${c.value}"
+            >
+              ${c.label}
+            </button>`
+            )
+            .join("")}
+        </div>
+
+        ${
+          list.length
+            ? list
+                .map(
+                  (r) => `
+              <article class="feature-card" style="margin-bottom:12px;">
+                <span class="pill-badge">${r.major}</span>
+                <h3>${r.title}</h3>
+                <p style="margin-bottom:6px;font-size:0.76rem;">${r.meta}</p>
+                <p style="margin-bottom:10px;">${r.desc}</p>
+                <button type="button" class="primary-btn open-summary-btn" data-id="${r.id}">عرض الملخص</button>
+              </article>`
+                )
+                .join("")
+            : `<div class="feature-card"><p>لا توجد ملخصات مضافة لهذا التخصص حالياً.</p></div>`
+        }
+      `;
+
+      document.querySelectorAll(".chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          selectedMajor = chip.dataset.major;
+          renderLibrary();
+        });
+      });
+      bindSummaryButtons();
+    }
+
+    function renderQuiz() {
+      let correctCount = 0;
+      quizzes.forEach((q) => {
+        if (answeredQuizzes[q.id] === q.correctIndex) correctCount++;
+      });
+
+      appEl.innerHTML = `
+        <h2 class="section-title">الاختبارات والأسئلة السريعة</h2>
+        <div class="score-box">
+          نتيجتك الحالية: ${correctCount} من ${quizzes.length}
+        </div>
+
+        ${quizzes
+          .map((q) => {
+            const chosen = answeredQuizzes[q.id];
+            const hasAnswered = chosen !== undefined;
+            return `
+              <div class="quiz-card">
+                <span class="pill-badge">${q.major}</span>
+                <p class="quiz-question">${q.question}</p>
+                ${q.options
+                  .map((opt, idx) => {
+                    let cls = "quiz-option";
+                    if (hasAnswered) {
+                      if (idx === q.correctIndex) cls += " correct";
+                      else if (idx === chosen) cls += " wrong";
+                    }
+                    return `
+                      <button
+                        type="button"
+                        class="${cls}"
+                        data-qid="${q.id}"
+                        data-idx="${idx}"
+                        ${hasAnswered ? "disabled" : ""}
+                      >
+                        ${opt}
+                      </button>`;
+                  })
+                  .join("")}
+                ${hasAnswered ? `<div class="quiz-note">💡 ${q.explanation}</div>` : ""}
+              </div>`;
+          })
+          .join("")}
+      `;
+
+      document.querySelectorAll(".quiz-option").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          answeredQuizzes[btn.dataset.qid] = Number(btn.dataset.idx);
+          renderQuiz();
+        });
+      });
+    }
+
+    async function toggleReaction(post, type) {
+      if (!post.id) return;
+      const prev = userReactions[post.id] || null;
+      const counts = {
+        likes: Number(post.likes || 0),
+        dislikes: Number(post.dislikes || 0),
+        supports: Number(post.supports || 0)
+      };
+
+      if (prev === type) {
+        counts[type] = Math.max(0, counts[type] - 1);
+        delete userReactions[post.id];
+      } else {
+        if (prev) counts[prev] = Math.max(0, counts[prev] - 1);
+        counts[type] = counts[type] + 1;
+        userReactions[post.id] = type;
+      }
+
+      saveUserReactions(userReactions);
+      await update(ref(db, `forumPosts/${post.id}`), counts);
+    }
+
+    function renderForum() {
+      const authorLabel = currentUser
+        ? `${currentUser.name} • ${currentUser.major || "تقنية المعلومات"}`
+        : "زائر • ملتقى الكلية";
+
+      appEl.innerHTML = `
+        <h2 class="section-title">منتدى الطلاب والأسئلة</h2>
+        <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 12px;">${dbStatus}</p>
+
+        <form class="post-form" id="postForm">
+          <input
+            type="text"
+            id="postTitle"
+            class="post-input"
+            placeholder="عنوان سؤالك أو مشاركتك..."
+            required
+          />
+          <input
+            type="text"
+            id="postBody"
+            class="post-input"
+            placeholder="اكتب التفاصيل باختصار..."
+            required
+          />
+          <button type="submit" class="primary-btn">نشر في المنتدى</button>
+        </form>
+
+        ${
+          cloudPosts.length
+            ? cloudPosts
+                .map((p) => {
+                  const repliesList = p.replies
+                    ? Object.entries(p.replies).map(([rid, r]) => ({ id: rid, ...r }))
+                    : [];
+                  const activeReaction = userReactions[p.id] || "";
+
+                  return `
+                    <article class="feature-card" style="margin-bottom:14px;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <span class="pill-badge">${p.author || "طالب"}</span>
+                        ${
+                          p.id
+                            ? `<button type="button" class="link-btn delete-post-btn" data-id="${p.id}">حذف</button>`
+                            : ""
+                        }
+                      </div>
+                      <h3 style="margin-top:8px;">${p.title}</h3>
+                      <p style="margin-bottom:10px;">${p.body}</p>
+
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                        <button type="button" class="chip react-btn ${activeReaction === "likes" ? "active" : ""}" data-id="${p.id}" data-type="likes">
+                          👍 أعجبني (${p.likes || 0})
+                        </button>
+                        <button type="button" class="chip react-btn ${activeReaction === "dislikes" ? "active" : ""}" data-id="${p.id}" data-type="dislikes">
+                          👎 لم يعجبني (${p.dislikes || 0})
+                        </button>
+                        <button type="button" class="chip react-btn ${activeReaction === "supports" ? "active" : ""}" data-id="${p.id}" data-type="supports">
+                          🤝 أدعمه (${p.supports || 0})
+                        </button>
+                      </div>
+
+                      <div style="border-top:1px solid rgba(128,128,128,.2);padding-top:10px;">
+                        <div style="font-size:0.82rem;font-weight:600;margin-bottom:6px;">
+                          الردود (${repliesList.length})
+                        </div>
+                        ${repliesList
+                          .map(
+                            (r) => `
+                          <div style="background:rgba(128,128,128,.08);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:0.84rem;">
+                            <strong>${r.author || "طالب"}:</strong> ${r.text}
+                          </div>`
+                          )
+                          .join("")}
+                        <form class="reply-form" data-id="${p.id}" style="display:flex;gap:6px;margin-top:6px;">
+                          <input type="text" class="post-input reply-input" placeholder="اكتب رداً على المنشور..." required style="margin:0;flex:1;" />
+                          <button type="submit" class="primary-btn" style="padding:8px 12px;">رد</button>
+                        </form>
+                      </div>
+                    </article>`;
+                })
+                .join("")
+            : `<div class="feature-card"><p>لا توجد منشورات بعد؛ كن أول من يشارك سؤاله.</p></div>`
+        }
+      `;
+
+      document.getElementById("postForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const titleInput = document.getElementById("postTitle");
+        const bodyInput = document.getElementById("postBody");
+        const submitBtn = e.target.querySelector("button[type='submit']");
+
+        submitBtn.disabled = true;
+        try {
+          await push(postsRef, {
+            author: authorLabel,
+            title: titleInput.value.trim(),
+            body: bodyInput.value.trim(),
+            likes: 0,
+            dislikes: 0,
+            supports: 0,
+            replies: {},
+            createdAt: Date.now()
+          });
+          titleInput.value = "";
+          bodyInput.value = "";
+        } catch {
+          alert("تعذر الحفظ في Firebase؛ تأكد من القواعد والاتصال.");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      document.querySelectorAll(".delete-post-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const postId = btn.dataset.id;
+          if (!postId) return;
+          await remove(ref(db, `forumPosts/${postId}`));
+        });
+      });
+
+      document.querySelectorAll(".react-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const post = cloudPosts.find((item) => item.id === btn.dataset.id);
+          if (post) await toggleReaction(post, btn.dataset.type);
+        });
+      });
+
+      document.querySelectorAll(".reply-form").forEach((form) => {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const postId = form.dataset.id;
+          const input = form.querySelector(".reply-input");
+          const text = input.value.trim();
+          if (!postId || !text) return;
+
+          await push(ref(db, `forumPosts/${postId}/replies`), {
+            author: authorLabel,
+            text,
+            createdAt: Date.now()
+          });
+          input.value = "";
+        });
+      });
+    }
+
+    function renderProfile() {
+      if (!currentUser) {
+        const isRegister = authMode === "register";
+        appEl.innerHTML = `
+          <h2 class="section-title">${isRegister ? "إنشاء حساب طالب" : "تسجيل الدخول"}</h2>
+          <form class="post-form" id="authForm">
+            <input type="text" id="authName" class="post-input" placeholder="الاسم الكامل أو الاسم الأول..." required />
+            ${
+              isRegister
+                ? `<select id="authMajor" class="post-input">
+                    ${majorsList
+                      .filter((m) => m.value !== "الكل")
+                      .map((m) => `<option value="${m.value}">${m.value}</option>`)
+                      .join("")}
+                   </select>`
+                : ""
+            }
+            <input type="password" id="authPass" class="post-input" placeholder="كلمة السر الخاصة بك..." required />
+            <button type="submit" class="primary-btn">${isRegister ? "إنشاء الحساب" : "دخول"}</button>
+            <button type="button" class="link-btn" id="switchAuthMode" style="margin-top:8px;">
+              ${isRegister ? "لديك حساب؟ سجل الدخول" : "ليس لديك حساب؟ أنشئ حساباً"}
+            </button>
+          </form>
+        `;
+
+        document.getElementById("switchAuthMode").addEventListener("click", () => {
+          authMode = isRegister ? "login" : "register";
+          renderProfile();
+        });
+
+        document.getElementById("authForm").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const name = document.getElementById("authName").value.trim();
+          const password = document.getElementById("authPass").value;
+          const accounts = loadAccounts();
+
+          if (isRegister) {
+            const major = document.getElementById("authMajor").value;
+            const exists = accounts.some((a) => a.name.toLowerCase() === name.toLowerCase());
+            if (exists) {
+              alert("هذا الاسم مسجل مسبقاً، جرّب تسجيل الدخول.");
+              return;
+            }
+            const newUser = { name, major, password };
+            accounts.push(newUser);
+            saveAccounts(accounts);
+            currentUser = { name: newUser.name, major: newUser.major };
+            saveSession(currentUser);
+            updateHeaderUser();
+            renderProfile();
+          } else {
+            const found = accounts.find(
+              (a) => a.name.toLowerCase() === name.toLowerCase() && a.password === password
+            );
+            if (!found) {
+              alert("الاسم أو كلمة السر غير صحيحة.");
+              return;
+            }
+            currentUser = { name: found.name, major: found.major };
+            saveSession(currentUser);
+            updateHeaderUser();
+            renderProfile();
+          }
+        });
+        return;
+      }
+
+      appEl.innerHTML = `
+        <h2 class="section-title">حسابي</h2>
+        <div class="profile-card">
+          <div class="profile-row">
+            <span>التحية الحالية</span>
+            <strong>${getTimeGreeting()}</strong>
+          </div>
+          <div class="profile-row">
+            <span>الاسم</span>
+            <strong>${currentUser.name}</strong>
+          </div>
+          <div class="profile-row">
+            <span>التخصص</span>
+            <strong>${currentUser.major || "تقنية المعلومات"}</strong>
+          </div>
+          <button type="button" id="logoutBtn" class="primary-btn" style="width:100%;margin-top:14px;">تسجيل الخروج</button>
+        </div>
+      `;
+
+      document.getElementById("logoutBtn").addEventListener("click", () => {
+        currentUser = null;
+        saveSession(null);
+        updateHeaderUser();
+        renderProfile();
+      });
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      navItems.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tab));
+
+      if (tab === "home") renderHome();
+      else if (tab === "library") renderLibrary();
+      else if (tab === "quiz") renderQuiz();
+      else if (tab === "forum") renderForum();
+      else if (tab === "profile") renderProfile();
+    }
+
+    navItems.forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    themeToggle.addEventListener("click", () => {
+      const dark = document.body.classList.toggle("dark");
+      themeToggle.textContent = dark ? "☀️" : "🌙";
+    });
+
+    updateHeaderUser();
+    renderNotifications();
+    switchTab("home");
+  </script>
+</body>
+</html>
