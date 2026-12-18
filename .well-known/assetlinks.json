@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.mazin129g.mazinhub",
+        "sha256_cert_fingerprints": ["83:60:FD:1B:9D:D8:C0:DE:C6:82:3D:8E:86:BB:A4:ED:68:8C:1C:3B:5D:E3:7A:6F:D4:7D:EA:27:0D:79:25:18"]
+      }
+    }]
