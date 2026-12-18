@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "io.github.mazin129g.mazinhub",
-        "sha256_cert_fingerprints": ["83:60:FD:1B:9D:D8:C0:DE:C6:82:3D:8E:86:BB:A4:ED:68:8C:1C:3B:5D:E3:7A:6F:D4:7D:EA:27:0D:79:25:18"]
+        "sha256_cert_fingerprints": ["32:78:DE:84:B3:D3:E1:9C:E6:08:7C:50:8A:17:92:B2:58:C7:DF:B6:6A:05:25:45:0B:C0:BB:6A:22:3A:79:CC"]
       }
     }]
