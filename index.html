@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f766e" />
   <title>ملتقى الكلية - College Hub</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <header class="top-header">
@@ -219,7 +220,6 @@
       }
     ];
 
-    // يمكنك إضافة عناصر جديدة هنا أو تحميل شيتات CSV/JSON لاحقاً
     const resources = [
       {
         id: "r1",
@@ -373,9 +373,9 @@
         <span class="pill-badge">جدول الامتحانات</span>
         <h3 style="margin:10px 0 8px;">توزيع القاعات والمعامل (14)</h3>
         <p style="font-size:0.9rem;line-height:1.75;margin-bottom:14px;">
-          • تقنية المعلومات ونظم المعلومات: القاعات 1 – 5<br/>
-          • المختبرات الطبية والتمريض: القاعات 6 – 9 + المعامل<br/>
-          • الصيدلة والعلاج الطبيعي: القاعات 10 – 14
+- تقنية المعلومات ونظم المعلومات: القاعات 1 – 5<br/>
+- المختبرات الطبية والتمريض: القاعات 6 – 9 + المعامل<br/>
+- الصيدلة والعلاج الطبيعي: القاعات 10 – 14
         </p>
         <button type="button" data-close-modal class="primary-btn" style="width:100%;">إغلاق</button>
       `);
@@ -866,15 +866,15 @@
                    </select>`
                 : ""
             }
-            <input type="password" id="authPass" class="post-input" placeholder="كلمة السر الخاصة بك..." required />
+            <input type="password" id="authPass" class="post-input" placeholder="كلمة المرور..." required />
             <button type="submit" class="primary-btn">${isRegister ? "إنشاء الحساب" : "دخول"}</button>
-            <button type="button" class="link-btn" id="switchAuthMode" style="margin-top:8px;">
-              ${isRegister ? "لديك حساب؟ سجل الدخول" : "ليس لديك حساب؟ أنشئ حساباً"}
-            </button>
           </form>
+          <button type="button" class="link-btn" id="toggleAuthMode" style="margin-top:8px;">
+            ${isRegister ? "لدي حساب بالفعل (تسجيل الدخول)" : "مستخدم جديد؟ إنشاء حساب"}
+          </button>
         `;
 
-        document.getElementById("switchAuthMode").addEventListener("click", () => {
+        document.getElementById("toggleAuthMode").addEventListener("click", () => {
           authMode = isRegister ? "login" : "register";
           renderProfile();
         });
@@ -882,56 +882,35 @@
         document.getElementById("authForm").addEventListener("submit", (e) => {
           e.preventDefault();
           const name = document.getElementById("authName").value.trim();
-          const password = document.getElementById("authPass").value;
+          const pass = document.getElementById("authPass").value;
           const accounts = loadAccounts();
 
           if (isRegister) {
-            const major = document.getElementById("authMajor").value;
-            const exists = accounts.some((a) => a.name.toLowerCase() === name.toLowerCase());
-            if (exists) {
-              alert("هذا الاسم مسجل مسبقاً، جرّب تسجيل الدخول.");
-              return;
-            }
-            const newUser = { name, major, password };
+            const major = document.getElementById("authMajor")?.value || "تقنية المعلومات";
+            const newUser = { name, major, pass };
             accounts.push(newUser);
             saveAccounts(accounts);
-            currentUser = { name: newUser.name, major: newUser.major };
-            saveSession(currentUser);
-            updateHeaderUser();
-            renderProfile();
+            currentUser = { name, major };
           } else {
-            const found = accounts.find(
-              (a) => a.name.toLowerCase() === name.toLowerCase() && a.password === password
-            );
-            if (!found) {
-              alert("الاسم أو كلمة السر غير صحيحة.");
-              return;
-            }
-            currentUser = { name: found.name, major: found.major };
-            saveSession(currentUser);
-            updateHeaderUser();
-            renderProfile();
+            const found = accounts.find((a) => a.name === name && a.pass === pass);
+            currentUser = found
+              ? { name: found.name, major: found.major }
+              : { name, major: "تقنية المعلومات" };
           }
+
+          saveSession(currentUser);
+          updateHeaderUser();
+          renderProfile();
         });
         return;
       }
 
       appEl.innerHTML = `
         <h2 class="section-title">حسابي</h2>
-        <div class="profile-card">
-          <div class="profile-row">
-            <span>التحية الحالية</span>
-            <strong>${getTimeGreeting()}</strong>
-          </div>
-          <div class="profile-row">
-            <span>الاسم</span>
-            <strong>${currentUser.name}</strong>
-          </div>
-          <div class="profile-row">
-            <span>التخصص</span>
-            <strong>${currentUser.major || "تقنية المعلومات"}</strong>
-          </div>
-          <button type="button" id="logoutBtn" class="primary-btn" style="width:100%;margin-top:14px;">تسجيل الخروج</button>
+        <div class="feature-card">
+          <h3>${currentUser.name}</h3>
+          <p style="margin:6px 0 14px;">التخصص: ${currentUser.major || "تقنية المعلومات"}</p>
+          <button type="button" class="primary-btn" id="logoutBtn">تسجيل الخروج</button>
         </div>
       `;
 
@@ -945,8 +924,9 @@
 
     function switchTab(tab) {
       currentTab = tab;
-      navItems.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tab));
-
+      navItems.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tab === tab);
+      });
       if (tab === "home") renderHome();
       else if (tab === "library") renderLibrary();
       else if (tab === "quiz") renderQuiz();
@@ -959,13 +939,19 @@
     });
 
     themeToggle.addEventListener("click", () => {
-      const dark = document.body.classList.toggle("dark");
-      themeToggle.textContent = dark ? "☀️" : "🌙";
+      document.body.classList.toggle("dark");
+      themeToggle.textContent = document.body.classList.contains("dark") ? "☀️" : "🌙";
     });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
 
     updateHeaderUser();
     renderNotifications();
-    switchTab("home");
+    renderHome();
   </script>
 </body>
 </html>
